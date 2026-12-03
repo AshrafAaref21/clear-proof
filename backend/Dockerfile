@@ -20,6 +20,8 @@ RUN groupadd --system app && useradd --system --gid app --home /app app
 
 WORKDIR /app
 COPY --from=builder --chown=app:app /app /app
+COPY --chown=app:app alembic.ini /app/alembic.ini
+COPY --chown=app:app migrations /app/migrations
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1

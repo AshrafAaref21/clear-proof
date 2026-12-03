@@ -49,19 +49,43 @@ services:
     ports:
       - "4318:4318"
 
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      APP_ENV: dev
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://clearproof_app:${APP_DB_PASSWORD:-clearproof_app}@postgres:5432/clearproof}
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-postgresql+asyncpg://clearproof:clearproof@postgres:5432/clearproof}
+      PROVISIONER_DATABASE_URL: ${PROVISIONER_DATABASE_URL:-postgresql+asyncpg://clearproof_provisioner:${PROVISIONER_DB_PASSWORD:-clearproof_provisioner}@postgres:5432/clearproof}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-clearproof_app}
+      PROVISIONER_DB_PASSWORD: ${PROVISIONER_DB_PASSWORD:-clearproof_provisioner}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: ./backend
       dockerfile: Dockerfile
     environment:
       APP_ENV: dev
-      DATABASE_URL: postgresql+asyncpg://clearproof:clearproof@postgres:5432/clearproof
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://clearproof_app:${APP_DB_PASSWORD:-clearproof_app}@postgres:5432/clearproof}
+      PROVISIONER_DATABASE_URL: ${PROVISIONER_DATABASE_URL:-postgresql+asyncpg://clearproof_provisioner:${PROVISIONER_DB_PASSWORD:-clearproof_provisioner}@postgres:5432/clearproof}
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
+      AUTH_REGISTRATION_LIMIT: ${AUTH_REGISTRATION_LIMIT:-5}
+      AUTH_REGISTRATION_WINDOW_SECONDS: ${AUTH_REGISTRATION_WINDOW_SECONDS:-900}
+      AUTH_LOGIN_LIMIT: ${AUTH_LOGIN_LIMIT:-10}
+      AUTH_LOGIN_WINDOW_SECONDS: ${AUTH_LOGIN_WINDOW_SECONDS:-900}
       REDIS_URL: redis://redis:6379/0
       RABBITMQ_URL: amqp://clearproof:clearproof@rabbitmq:5672//
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     ports:
       - "8000:8000"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:

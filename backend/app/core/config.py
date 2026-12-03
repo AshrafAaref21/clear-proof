@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,7 +10,23 @@ class Settings(BaseSettings):
 
     app_env: Literal["dev", "test", "prod"] = "dev"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
-    database_url: str = "postgresql+asyncpg://clearproof:clearproof@localhost:5432/clearproof"
+    database_url: str = (
+        "postgresql+asyncpg://clearproof_app:clearproof_app@localhost:5432/clearproof"
+    )
+    migration_database_url: str = (
+        "postgresql+asyncpg://clearproof:clearproof@localhost:5432/clearproof"
+    )
+    provisioner_database_url: str = (
+        "postgresql+asyncpg://clearproof_provisioner:clearproof_provisioner"
+        "@localhost:5432/clearproof"
+    )
+    app_db_password: SecretStr = SecretStr("clearproof_app")
+    provisioner_db_password: SecretStr = SecretStr("clearproof_provisioner")
+    jwt_signing_key: SecretStr | None = None
+    auth_registration_limit: int = Field(default=5, gt=0)
+    auth_registration_window_seconds: int = Field(default=900, gt=0)
+    auth_login_limit: int = Field(default=10, gt=0)
+    auth_login_window_seconds: int = Field(default=900, gt=0)
     redis_url: str = "redis://localhost:6379/0"
     rabbitmq_url: str = "amqp://clearproof:clearproof@localhost:5672//"
     otel_exporter_otlp_endpoint: str = "http://localhost:4318"
