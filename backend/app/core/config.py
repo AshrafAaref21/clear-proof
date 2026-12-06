@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     auth_registration_window_seconds: int = Field(default=900, gt=0)
     auth_login_limit: int = Field(default=10, gt=0)
     auth_login_window_seconds: int = Field(default=900, gt=0)
+    smtp_host: str = "localhost"
+    smtp_port: int = Field(default=1025, ge=1, le=65535)
+    email_from: str = "no-reply@clearproof.local"
+    client_base_url: str = "http://localhost:5173"
     redis_url: str = "redis://localhost:6379/0"
     rabbitmq_url: str = "amqp://clearproof:clearproof@localhost:5672//"
     otel_exporter_otlp_endpoint: str = "http://localhost:4318"

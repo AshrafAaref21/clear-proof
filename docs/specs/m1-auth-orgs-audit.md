@@ -203,3 +203,9 @@ Review integration, permission, and cross-tenant tests, including RLS tests usin
 ## Release Status
 
 M1 is complete. Release verification includes a single Alembic migration head, Docker Compose validation, Ruff lint and format checks, strict mypy analysis, and the backend test suite. Do not start M2 implementation until the M1 commit is reviewed and merged.
+
+## Development Email
+
+Docker Compose runs MailHog with its web inbox at `http://localhost:8025` and SMTP at `localhost:1025`. The API uses `SMTP_HOST`, `SMTP_PORT`, `EMAIL_FROM`, and `CLIENT_BASE_URL`; Compose configures the API to connect to MailHog. Invitation and password-reset links place the token in the URL fragment. The client must implement `/invitations/accept` and `/password-reset/confirm` and submit that token to the API; those pages are not yet implemented. The SMTP adapter is development-only and refuses to send in production.
+
+SMTP is sent inside the database transaction so a delivery error rolls back token changes. SMTP and database commit are not atomic: a message can be delivered before a subsequent database commit fails. Password-reset delivery errors are logged without message content and still return the generic response.

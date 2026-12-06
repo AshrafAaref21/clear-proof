@@ -7,6 +7,7 @@ from app.core.config import Settings
 from app.core.errors import ApiProblem
 from app.core.logging import redact_sensitive
 from app.db.redis import create_redis_client
+from app.integrations.email import SMTPEmailSender
 from app.main import create_app
 
 
@@ -19,7 +20,9 @@ def test_every_m1_mutation_route_declares_a_named_action() -> None:
     )
 
     for route in app.routes:
-        if not isinstance(route, APIRoute) or not route.path.startswith(protected_prefixes):
+        if not isinstance(route, APIRoute) or not route.path.startswith(
+            protected_prefixes
+        ):
             continue
         if route.path == "/api/v1/invitations/accept":
             continue
@@ -41,6 +44,21 @@ def test_settings_defaults_are_dev_safe() -> None:
     settings = Settings(_env_file=None)
     assert settings.app_env == "dev"
     assert settings.log_level == "INFO"
+
+
+async def test_smtp_email_uses_configured_recipient_and_fragment_token(
+    monkeypatch,
+) -> None:
+    from unittest.mock import MagicMock
+
+    smtp = MagicMock()
+    monkeypatch.setattr(
+        "app.integrations.email.smtplib.SMTP", lambda *args, **kwargs: smtp
+    )
+    await SMTPEmailSender().send_invitation("recipient@example.com", "test-token")
+    message = smtp.__enter__.return_value.send_message.call_args.args[0]
+    assert message["To"] == "recipient@example.com"
+    assert "/invitations/accept#token=test-token" in message.get_content()
 
 
 def test_redaction_removes_document_content() -> None:

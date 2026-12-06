@@ -13,6 +13,7 @@ from app.api.dependencies import (
 from app.core.errors import ApiProblem
 from app.core.pagination import InvalidCursor
 from app.core.policy import Action, Principal
+from app.integrations.email import EmailDeliveryError, EmailSender, get_email_sender
 from app.models.organizations import MembershipRole
 from app.schemas.organizations import (
     InvitationAcceptRequest,
@@ -52,7 +53,10 @@ invitations_router = APIRouter(prefix="/invitations", tags=["invitations"])
 async def issue_invitation(
     payload: InvitationIssueRequest,
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
-    context: Annotated[AuthenticatedContext, Depends(require_action(Action.INVITATIONS_MANAGE))],
+    context: Annotated[
+        AuthenticatedContext, Depends(require_action(Action.INVITATIONS_MANAGE))
+    ],
+    email_sender: Annotated[EmailSender, Depends(get_email_sender)],
 ) -> InvitationResponse:
     if not idempotency_key.strip():
         raise ApiProblem(
@@ -126,6 +130,90 @@ async def issue_invitation(
         status_code=201,
         response_body=response.model_dump(mode="json"),
     )
+    try:
+        await email_sender.send_invitation(invitation.email, issued.token)
+    except EmailDeliveryError as error:
+        raise ApiProblem(
+            status=503,
+            type="urn:clearproof:problem:email-unavailable",
+            title="Email delivery temporarily unavailable",
+        ) from error
+    return response
+
+
+@router.post(
+    "/me/invitations/{invitation_id}/resend", response_model=InvitationResponse
+)
+async def resend_invitation(
+    invitation_id: UUID,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
+    context: Annotated[
+        AuthenticatedContext, Depends(require_action(Action.INVITATIONS_MANAGE))
+    ],
+    email_sender: Annotated[EmailSender, Depends(get_email_sender)],
+) -> InvitationResponse:
+    if not idempotency_key.strip():
+        raise ApiProblem(
+            status=400,
+            type="urn:clearproof:problem:missing-idempotency-key",
+            title="Idempotency-Key required",
+        )
+    service = OrganizationService(context.session)
+    request_payload: dict[str, object] = {"invitation_id": str(invitation_id)}
+    try:
+        replay = await service.get_idempotency_replay(
+            principal=context.principal,
+            action="invitation.resend",
+            idempotency_key=idempotency_key,
+            payload=request_payload,
+        )
+        if replay is not None:
+            return InvitationResponse.model_validate(replay.response_body)
+        issued = await service.resend_invitation(
+            context.principal, invitation_id=invitation_id
+        )
+    except IdempotencyKeyConflict as error:
+        raise ApiProblem(
+            status=409,
+            type="urn:clearproof:problem:idempotency-key-conflict",
+            title="Idempotency key reused with a different payload",
+        ) from error
+    except InvitationNotPending as error:
+        raise ApiProblem(
+            status=409,
+            type="urn:clearproof:problem:invitation-not-pending",
+            title="Invitation is not pending",
+        ) from error
+    if issued is None:
+        raise ApiProblem(
+            status=404,
+            type="urn:clearproof:problem:invitation-not-found",
+            title="Invitation not found",
+        )
+    invitation = issued.invitation
+    response = InvitationResponse(
+        id=invitation.id,
+        email=invitation.email,
+        expires_at=invitation.expires_at,
+        accepted_at=invitation.accepted_at,
+        cancelled_at=invitation.cancelled_at,
+    )
+    await service.store_idempotency_response(
+        principal=context.principal,
+        action="invitation.resend",
+        idempotency_key=idempotency_key,
+        payload=request_payload,
+        status_code=200,
+        response_body=response.model_dump(mode="json"),
+    )
+    try:
+        await email_sender.send_invitation(invitation.email, issued.token)
+    except EmailDeliveryError as error:
+        raise ApiProblem(
+            status=503,
+            type="urn:clearproof:problem:email-unavailable",
+            title="Email delivery temporarily unavailable",
+        ) from error
     return response
 
 
@@ -133,7 +221,9 @@ async def issue_invitation(
 async def cancel_invitation(
     invitation_id: UUID,
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
-    context: Annotated[AuthenticatedContext, Depends(require_action(Action.INVITATIONS_MANAGE))],
+    context: Annotated[
+        AuthenticatedContext, Depends(require_action(Action.INVITATIONS_MANAGE))
+    ],
 ) -> Response:
     if not idempotency_key.strip():
         raise ApiProblem(
@@ -286,7 +376,9 @@ async def accept_invitation(
 @router.post("", status_code=201, response_model=OrganizationResponse)
 async def create_organization(
     payload: OrganizationCreateRequest,
-    context: Annotated[AuthenticatedContext, Depends(require_action(Action.PLATFORM_ORG_CREATE))],
+    context: Annotated[
+        AuthenticatedContext, Depends(require_action(Action.PLATFORM_ORG_CREATE))
+    ],
 ) -> OrganizationResponse:
     try:
         organization = await OrganizationService(context.session).create_organization(
@@ -353,7 +445,9 @@ async def get_my_organization(
 
 @router.get("/me/members", response_model=OrganizationMemberPageResponse)
 async def list_my_organization_members(
-    context: Annotated[AuthenticatedContext, Depends(require_action(Action.MEMBERS_VIEW))],
+    context: Annotated[
+        AuthenticatedContext, Depends(require_action(Action.MEMBERS_VIEW))
+    ],
     limit: int = Query(ge=1, le=100),
     cursor: str | None = None,
 ) -> OrganizationMemberPageResponse:
@@ -403,7 +497,9 @@ async def update_organization_member(
     user_id: UUID,
     payload: OrganizationMemberUpdateRequest,
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
-    context: Annotated[AuthenticatedContext, Depends(require_action(Action.MEMBERS_MANAGE))],
+    context: Annotated[
+        AuthenticatedContext, Depends(require_action(Action.MEMBERS_MANAGE))
+    ],
 ) -> OrganizationMemberUpdateResponse:
     if not idempotency_key.strip():
         raise ApiProblem(
@@ -480,7 +576,9 @@ async def update_organization_member(
 @router.patch("/me", response_model=OrganizationResponse)
 async def update_my_organization(
     payload: OrganizationUpdateRequest,
-    context: Annotated[AuthenticatedContext, Depends(require_action(Action.ORG_UPDATE))],
+    context: Annotated[
+        AuthenticatedContext, Depends(require_action(Action.ORG_UPDATE))
+    ],
 ) -> OrganizationResponse:
     service = OrganizationService(context.session)
     try:

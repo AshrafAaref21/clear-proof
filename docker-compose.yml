@@ -41,6 +41,12 @@ services:
       timeout: 3s
       retries: 10
 
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.116.0
     command: ["--config=/etc/otelcol/config.yaml"]
@@ -74,6 +80,10 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://clearproof_app:${APP_DB_PASSWORD:-clearproof_app}@postgres:5432/clearproof}
       PROVISIONER_DATABASE_URL: ${PROVISIONER_DATABASE_URL:-postgresql+asyncpg://clearproof_provisioner:${PROVISIONER_DB_PASSWORD:-clearproof_provisioner}@postgres:5432/clearproof}
       JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY in .env}
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+      EMAIL_FROM: ${EMAIL_FROM:-no-reply@clearproof.local}
+      CLIENT_BASE_URL: ${CLIENT_BASE_URL:-http://localhost:5173}
       AUTH_REGISTRATION_LIMIT: ${AUTH_REGISTRATION_LIMIT:-5}
       AUTH_REGISTRATION_WINDOW_SECONDS: ${AUTH_REGISTRATION_WINDOW_SECONDS:-900}
       AUTH_LOGIN_LIMIT: ${AUTH_LOGIN_LIMIT:-10}
@@ -91,6 +101,8 @@ services:
       redis:
         condition: service_healthy
       otel-collector:
+        condition: service_started
+      mailhog:
         condition: service_started
 
 volumes:

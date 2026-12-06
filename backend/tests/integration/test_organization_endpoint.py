@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -13,9 +14,10 @@ from app.core.config import get_settings
 from app.core.policy import Principal
 from app.core.tokens import create_access_token
 from app.db.session import set_tenant_context, set_user_context
+from app.integrations.email import EmailDeliveryError, get_email_sender
 from app.main import create_app
 from app.models.organizations import Invitation, MembershipRole
-from app.services.organizations import OrganizationService
+from app.services.organizations import LastActiveAdminConflict, OrganizationService
 
 _JWT_KEY = "organization-test-signing-key-with-at-least-32-bytes"
 
@@ -135,7 +137,9 @@ async def test_org_me_denies_missing_or_inactive_membership(
             )
 
     token = create_access_token(user_id, 0)
-    response = await client.get("/api/v1/orgs/me", headers={"Authorization": f"Bearer {token}"})
+    response = await client.get(
+        "/api/v1/orgs/me", headers={"Authorization": f"Bearer {token}"}
+    )
 
     assert response.status_code == 403
     assert response.json()["type"] == "urn:clearproof:problem:forbidden"
@@ -303,7 +307,9 @@ async def test_organization_name_conflict_returns_409_without_audit_event(
             {"organization_id": organization_id},
         )
         audit_count = await connection.scalar(
-            text("SELECT count(*) FROM audit_events WHERE organization_id = :organization_id"),
+            text(
+                "SELECT count(*) FROM audit_events WHERE organization_id = :organization_id"
+            ),
             {"organization_id": organization_id},
         )
     assert current_name == "Current Name"
@@ -715,3 +721,232 @@ async def test_cross_organization_member_id_returns_404(
 
     assert response.status_code == 404
     assert response.json()["type"] == "urn:clearproof:problem:membership-not-found"
+
+
+async def test_invitation_delivery_and_resend(
+    organization_client: tuple[ASGIApp, AsyncClient], migration_engine: AsyncEngine
+) -> None:
+    app, client = organization_client
+    admin_id, recipient_id, org_id, other_admin, other_org = (uuid4() for _ in range(5))
+    async with migration_engine.begin() as connection:
+        await connection.execute(
+            text("""INSERT INTO users (id, email, password_hash, first_name, last_name,
+                first_name_normalized, last_name_normalized) VALUES
+                (:admin, 'sender@example.com', 'test', 'A', 'A', 'a', 'a'),
+                (:recipient, 'recipient@example.com', 'test', 'B', 'B', 'b', 'b'),
+                (:other, 'other@example.com', 'test', 'C', 'C', 'c', 'c')"""),
+            {"admin": admin_id, "recipient": recipient_id, "other": other_admin},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO organizations (id, name, domain) "
+                "VALUES (:id, 'Mail Org', 'mail.example.com'), "
+                "(:other_org, 'Other Org', 'other.example.com')"
+            ),
+            {"id": org_id, "other_org": other_org},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO memberships (organization_id, user_id, role) "
+                "VALUES (:org, :admin, 'admin'), (:other_org, :other, 'admin')"
+            ),
+            {
+                "org": org_id,
+                "admin": admin_id,
+                "other_org": other_org,
+                "other": other_admin,
+            },
+        )
+    messages: list[tuple[str, str]] = []
+
+    class FakeSender:
+        async def send_invitation(self, email: str, token: str) -> None:
+            messages.append((email, token))
+
+    app.dependency_overrides[get_email_sender] = lambda: FakeSender()
+    headers = {
+        "Authorization": f"Bearer {create_access_token(admin_id, 0)}",
+        "Idempotency-Key": "issue",
+    }
+    issued = await client.post(
+        "/api/v1/orgs/me/invitations",
+        json={"email": "recipient@example.com"},
+        headers=headers,
+    )
+    assert issued.status_code == 201
+    assert len(messages) == 1
+    issue_replay = await client.post(
+        "/api/v1/orgs/me/invitations",
+        json={"email": "recipient@example.com"},
+        headers=headers,
+    )
+    assert issue_replay.json() == issued.json()
+    assert len(messages) == 1
+    invitation_id = issued.json()["id"]
+    old_token = messages[0][1]
+    headers["Idempotency-Key"] = "resend"
+    url = f"/api/v1/orgs/me/invitations/{invitation_id}/resend"
+    cross_tenant = await client.post(
+        url,
+        headers={
+            "Authorization": f"Bearer {create_access_token(other_admin, 0)}",
+            "Idempotency-Key": "other-resend",
+        },
+    )
+    assert cross_tenant.status_code == 404
+    resent = await client.post(url, headers=headers)
+    replay = await client.post(url, headers=headers)
+    assert resent.status_code == replay.status_code == 200
+    assert resent.json() == replay.json()
+    assert len(messages) == 2
+    assert messages[1][0] == "recipient@example.com"
+    assert messages[1][1] != old_token
+    recipient_headers = {
+        "Authorization": f"Bearer {create_access_token(recipient_id, 0)}",
+        "Idempotency-Key": "accept",
+    }
+    invalid = await client.post(
+        "/api/v1/invitations/accept",
+        json={"token": old_token},
+        headers=recipient_headers,
+    )
+    assert invalid.status_code == 400
+    accepted = await client.post(
+        "/api/v1/invitations/accept",
+        json={"token": messages[1][1]},
+        headers=recipient_headers,
+    )
+    assert accepted.status_code == 200
+    denied = await client.post(url, headers=recipient_headers)
+    assert denied.status_code == 403
+    async with migration_engine.connect() as connection:
+        count = await connection.scalar(
+            text("SELECT count(*) FROM audit_events WHERE action = 'invitation.resent'")
+        )
+    assert count == 1
+
+
+async def test_concurrent_admin_demotions_keep_one_active_admin(
+    async_session_factory: async_sessionmaker, migration_engine: AsyncEngine
+) -> None:
+    admin_a, admin_b, org_id = uuid4(), uuid4(), uuid4()
+    async with migration_engine.begin() as connection:
+        await connection.execute(
+            text("""INSERT INTO users (id, email, password_hash, first_name, last_name,
+                first_name_normalized, last_name_normalized) VALUES
+                (:a, 'admin-a@example.com', 'test', 'A', 'A', 'a', 'a'),
+                (:b, 'admin-b@example.com', 'test', 'B', 'B', 'b', 'b')"""),
+            {"a": admin_a, "b": admin_b},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO organizations (id, name, domain) "
+                "VALUES (:id, 'Concurrent Org', 'concurrent.example.com')"
+            ),
+            {"id": org_id},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO memberships (organization_id, user_id, role) "
+                "VALUES (:org, :a, 'admin'), (:org, :b, 'admin')"
+            ),
+            {"org": org_id, "a": admin_a, "b": admin_b},
+        )
+    first_updated = asyncio.Event()
+    release_first = asyncio.Event()
+    second_started = asyncio.Event()
+    principal = Principal(
+        user_id=admin_a, is_platform_staff=False, organization_id=org_id
+    )
+
+    async def demote(user_id, first):
+        try:
+            async with async_session_factory() as session, session.begin():
+                await set_tenant_context(session, org_id)
+                if not first:
+                    second_started.set()
+                await OrganizationService(session).update_membership(
+                    principal,
+                    user_id=user_id,
+                    role=MembershipRole.READ_ONLY,
+                    is_active=True,
+                    can_archive=False,
+                )
+                if first:
+                    first_updated.set()
+                    await release_first.wait()
+            return "updated"
+        except LastActiveAdminConflict:
+            return "blocked"
+
+    first_task = asyncio.create_task(demote(admin_a, True))
+    await asyncio.wait_for(first_updated.wait(), timeout=10)
+    second_task = asyncio.create_task(demote(admin_b, False))
+    await asyncio.wait_for(second_started.wait(), timeout=10)
+    done, _ = await asyncio.wait({second_task}, timeout=0.2)
+    assert not done
+    release_first.set()
+    assert await asyncio.wait_for(
+        asyncio.gather(first_task, second_task), timeout=10
+    ) == [
+        "updated",
+        "blocked",
+    ]
+    async with migration_engine.connect() as connection:
+        count = await connection.scalar(
+            text(
+                "SELECT count(*) FROM memberships "
+                "WHERE organization_id = :org AND role = 'admin' AND is_active"
+            ),
+            {"org": org_id},
+        )
+    assert count == 1
+
+
+async def test_failed_invitation_delivery_rolls_back(
+    organization_client: tuple[ASGIApp, AsyncClient], migration_engine: AsyncEngine
+) -> None:
+    app, client = organization_client
+    admin_id, org_id = uuid4(), uuid4()
+    async with migration_engine.begin() as connection:
+        await connection.execute(
+            text("""INSERT INTO users (id, email, password_hash, first_name, last_name,
+                first_name_normalized, last_name_normalized) VALUES
+                (:id, 'failure@example.com', 'test', 'A', 'A', 'a', 'a')"""),
+            {"id": admin_id},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO organizations (id, name, domain) "
+                "VALUES (:id, 'Failure Org', 'failure.example.com')"
+            ),
+            {"id": org_id},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO memberships (organization_id, user_id, role) "
+                "VALUES (:org, :admin, 'admin')"
+            ),
+            {"org": org_id, "admin": admin_id},
+        )
+
+    class FailedSender:
+        async def send_invitation(self, email: str, token: str) -> None:
+            raise EmailDeliveryError("unavailable")
+
+    app.dependency_overrides[get_email_sender] = lambda: FailedSender()
+    response = await client.post(
+        "/api/v1/orgs/me/invitations",
+        json={"email": "recipient@example.com"},
+        headers={
+            "Authorization": f"Bearer {create_access_token(admin_id, 0)}",
+            "Idempotency-Key": "failure",
+        },
+    )
+    assert response.status_code == 503
+    async with migration_engine.connect() as connection:
+        assert await connection.scalar(text("SELECT count(*) FROM invitations")) == 0
+        assert (
+            await connection.scalar(text("SELECT count(*) FROM idempotency_keys")) == 0
+        )
+        assert await connection.scalar(text("SELECT count(*) FROM audit_events")) == 0

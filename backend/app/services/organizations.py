@@ -64,7 +64,9 @@ class OrganizationService:
         first_admin_email: str,
     ) -> Organization:
         if not self._session.in_transaction():
-            raise RuntimeError("organization creation requires a caller-owned transaction")
+            raise RuntimeError(
+                "organization creation requires a caller-owned transaction"
+            )
         if not principal.is_platform_staff:
             raise PermissionError("platform staff role required")
 
@@ -196,6 +198,42 @@ class OrganizationService:
         )
         return IssuedInvitation(invitation=invitation, token=token)
 
+    async def resend_invitation(
+        self, principal: Principal, *, invitation_id: UUID
+    ) -> IssuedInvitation | None:
+        if not self._session.in_transaction():
+            raise RuntimeError("invitation resend requires a caller-owned transaction")
+        if principal.organization_id is None:
+            return None
+        invitation = await self._session.scalar(
+            select(Invitation)
+            .where(
+                Invitation.id == invitation_id,
+                Invitation.organization_id == principal.organization_id,
+            )
+            .with_for_update()
+        )
+        if invitation is None:
+            return None
+        if invitation.accepted_at is not None or invitation.cancelled_at is not None:
+            raise InvitationNotPending
+        token = secrets.token_urlsafe(32)
+        invitation.token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+        invitation.expires_at = datetime.now(UTC) + INVITATION_LIFETIME
+        self._session.add(
+            AuditEvent(
+                organization_id=principal.organization_id,
+                actor_type="user",
+                actor_id=principal.user_id,
+                action="invitation.resent",
+                resource_type="invitation",
+                resource_id=invitation.id,
+                event_metadata={"email": invitation.email},
+            )
+        )
+        await self._session.flush()
+        return IssuedInvitation(invitation=invitation, token=token)
+
     async def cancel_invitation(
         self,
         principal: Principal,
@@ -242,7 +280,9 @@ class OrganizationService:
         token: str,
     ) -> UUID | None:
         if not self._session.in_transaction():
-            raise RuntimeError("invitation acceptance requires a caller-owned transaction")
+            raise RuntimeError(
+                "invitation acceptance requires a caller-owned transaction"
+            )
         if not token:
             return None
 
@@ -275,10 +315,19 @@ class OrganizationService:
 
         await set_tenant_context(self._session, invitation.organization_id)
         invitation = await self._session.scalar(
-            select(Invitation).where(Invitation.id == invitation.id).with_for_update()
+            select(Invitation)
+            .where(Invitation.id == invitation.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        if invitation is None:
+        if invitation is None or invitation.token_hash != token_hash:
             return None
+        if invitation.accepted_at is not None:
+            raise InvitationAlreadyAccepted
+        if invitation.cancelled_at is not None:
+            raise InvitationCancelled
+        if invitation.expires_at <= datetime.now(UTC):
+            raise InvitationExpired
 
         membership = Membership(
             organization_id=invitation.organization_id,
@@ -313,7 +362,9 @@ class OrganizationService:
         )
         return invitation.organization_id
 
-    async def get_current_organization(self, principal: Principal) -> Organization | None:
+    async def get_current_organization(
+        self, principal: Principal
+    ) -> Organization | None:
         if principal.organization_id is None:
             return None
 
@@ -419,6 +470,12 @@ class OrganizationService:
         if principal.organization_id is None:
             return None
 
+        organization = await self._repository.get_by_id_for_update(
+            principal.organization_id
+        )
+        if organization is None:
+            return None
+
         membership = await self._session.scalar(
             select(Membership)
             .where(
@@ -430,8 +487,10 @@ class OrganizationService:
         if membership is None:
             return None
 
-        if membership.role is MembershipRole.ADMIN and (
-            role is not MembershipRole.ADMIN or not is_active
+        if (
+            membership.role is MembershipRole.ADMIN
+            and membership.is_active
+            and (role is not MembershipRole.ADMIN or not is_active)
         ):
             active_admin_count = await self._session.scalar(
                 select(func.count())
@@ -491,7 +550,9 @@ class OrganizationService:
         self, principal: Principal, name: str
     ) -> Organization | None:
         if not self._session.in_transaction():
-            raise RuntimeError("organization update requires a caller-owned transaction")
+            raise RuntimeError(
+                "organization update requires a caller-owned transaction"
+            )
         if principal.organization_id is None:
             return None
 
@@ -499,7 +560,9 @@ class OrganizationService:
         if not normalized_name:
             raise ValueError("organization name must not be empty")
 
-        organization = await self._repository.get_by_id_for_update(principal.organization_id)
+        organization = await self._repository.get_by_id_for_update(
+            principal.organization_id
+        )
         if organization is None or organization.name == normalized_name:
             return organization
 
@@ -509,7 +572,9 @@ class OrganizationService:
                 organization.name = normalized_name
                 await self._session.flush()
         except IntegrityError as error:
-            if error.orig is not None and _has_constraint_name(error.orig, "uq_organizations_name"):
+            if error.orig is not None and _has_constraint_name(
+                error.orig, "uq_organizations_name"
+            ):
                 raise OrganizationNameConflict from error
             raise
 

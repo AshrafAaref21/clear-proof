@@ -1,5 +1,6 @@
 from typing import Annotated
 
+import structlog
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,6 +8,7 @@ from app.api.dependencies import get_session
 from app.core.config import get_settings
 from app.core.errors import ApiProblem
 from app.core.tokens import ACCESS_TOKEN_LIFETIME_SECONDS, create_access_token
+from app.integrations.email import EmailDeliveryError, EmailSender, get_email_sender
 from app.schemas.auth import (
     LoginRequest,
     LoginResponse,
@@ -20,6 +22,7 @@ from app.schemas.auth import (
 from app.services.auth import REFRESH_TOKEN_LIFETIME_SECONDS, AuthService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+logger = structlog.get_logger(__name__)
 
 
 def _delete_refresh_cookie(response: Response, *, secure: bool) -> str:
@@ -47,7 +50,9 @@ async def register(
             last_name=payload.last_name,
         )
 
-    return RegistrationResponse(message="If an account can be created, registration will proceed.")
+    return RegistrationResponse(
+        message="If an account can be created, registration will proceed."
+    )
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -64,7 +69,9 @@ async def login(
             password=payload.password,
         )
         if authenticated_user is not None:
-            refresh_session = await auth_service.create_refresh_session(authenticated_user.user_id)
+            refresh_session = await auth_service.create_refresh_session(
+                authenticated_user.user_id
+            )
             access_token = create_access_token(
                 authenticated_user.user_id,
                 authenticated_user.session_version,
@@ -110,7 +117,9 @@ async def refresh(
             title="Invalid refresh token",
             detail="The refresh token is invalid or expired.",
             headers={
-                "Set-Cookie": _delete_refresh_cookie(Response(), secure=settings.app_env == "prod")
+                "Set-Cookie": _delete_refresh_cookie(
+                    Response(), secure=settings.app_env == "prod"
+                )
             },
         )
 
@@ -131,7 +140,9 @@ async def refresh(
             title="Invalid refresh token",
             detail="The refresh token is invalid or expired.",
             headers={
-                "Set-Cookie": _delete_refresh_cookie(Response(), secure=settings.app_env == "prod")
+                "Set-Cookie": _delete_refresh_cookie(
+                    Response(), secure=settings.app_env == "prod"
+                )
             },
         )
 
@@ -158,9 +169,17 @@ async def refresh(
 async def request_password_reset(
     payload: PasswordResetRequestRequest,
     session: Annotated[AsyncSession, Depends(get_session)],
+    email_sender: Annotated[EmailSender, Depends(get_email_sender)],
 ) -> PasswordResetRequestResponse:
-    async with session.begin():
-        await AuthService(session).request_password_reset(email=str(payload.email))
+    try:
+        async with session.begin():
+            token = await AuthService(session).request_password_reset(
+                email=str(payload.email)
+            )
+            if token is not None:
+                await email_sender.send_password_reset(str(payload.email), token)
+    except EmailDeliveryError:
+        logger.warning("password_reset_delivery_failed")
 
     return PasswordResetRequestResponse(
         message="If an account exists, password reset instructions have been sent."
