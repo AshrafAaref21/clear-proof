@@ -64,9 +64,7 @@ class OrganizationService:
         first_admin_email: str,
     ) -> Organization:
         if not self._session.in_transaction():
-            raise RuntimeError(
-                "organization creation requires a caller-owned transaction"
-            )
+            raise RuntimeError("organization creation requires a caller-owned transaction")
         if not principal.is_platform_staff:
             raise PermissionError("platform staff role required")
 
@@ -280,9 +278,7 @@ class OrganizationService:
         token: str,
     ) -> UUID | None:
         if not self._session.in_transaction():
-            raise RuntimeError(
-                "invitation acceptance requires a caller-owned transaction"
-            )
+            raise RuntimeError("invitation acceptance requires a caller-owned transaction")
         if not token:
             return None
 
@@ -362,9 +358,7 @@ class OrganizationService:
         )
         return invitation.organization_id
 
-    async def get_current_organization(
-        self, principal: Principal
-    ) -> Organization | None:
+    async def get_current_organization(self, principal: Principal) -> Organization | None:
         if principal.organization_id is None:
             return None
 
@@ -470,9 +464,7 @@ class OrganizationService:
         if principal.organization_id is None:
             return None
 
-        organization = await self._repository.get_by_id_for_update(
-            principal.organization_id
-        )
+        organization = await self._repository.get_by_id_for_update(principal.organization_id)
         if organization is None:
             return None
 
@@ -550,9 +542,7 @@ class OrganizationService:
         self, principal: Principal, name: str
     ) -> Organization | None:
         if not self._session.in_transaction():
-            raise RuntimeError(
-                "organization update requires a caller-owned transaction"
-            )
+            raise RuntimeError("organization update requires a caller-owned transaction")
         if principal.organization_id is None:
             return None
 
@@ -560,9 +550,7 @@ class OrganizationService:
         if not normalized_name:
             raise ValueError("organization name must not be empty")
 
-        organization = await self._repository.get_by_id_for_update(
-            principal.organization_id
-        )
+        organization = await self._repository.get_by_id_for_update(principal.organization_id)
         if organization is None or organization.name == normalized_name:
             return organization
 
@@ -572,9 +560,7 @@ class OrganizationService:
                 organization.name = normalized_name
                 await self._session.flush()
         except IntegrityError as error:
-            if error.orig is not None and _has_constraint_name(
-                error.orig, "uq_organizations_name"
-            ):
+            if error.orig is not None and _has_constraint_name(error.orig, "uq_organizations_name"):
                 raise OrganizationNameConflict from error
             raise
 

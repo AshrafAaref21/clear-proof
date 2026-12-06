@@ -20,9 +20,7 @@ def test_every_m1_mutation_route_declares_a_named_action() -> None:
     )
 
     for route in app.routes:
-        if not isinstance(route, APIRoute) or not route.path.startswith(
-            protected_prefixes
-        ):
+        if not isinstance(route, APIRoute) or not route.path.startswith(protected_prefixes):
             continue
         if route.path == "/api/v1/invitations/accept":
             continue
@@ -52,9 +50,7 @@ async def test_smtp_email_uses_configured_recipient_and_fragment_token(
     from unittest.mock import MagicMock
 
     smtp = MagicMock()
-    monkeypatch.setattr(
-        "app.integrations.email.smtplib.SMTP", lambda *args, **kwargs: smtp
-    )
+    monkeypatch.setattr("app.integrations.email.smtplib.SMTP", lambda *args, **kwargs: smtp)
     await SMTPEmailSender().send_invitation("recipient@example.com", "test-token")
     message = smtp.__enter__.return_value.send_message.call_args.args[0]
     assert message["To"] == "recipient@example.com"

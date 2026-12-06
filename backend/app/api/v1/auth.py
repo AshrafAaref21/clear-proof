@@ -50,9 +50,7 @@ async def register(
             last_name=payload.last_name,
         )
 
-    return RegistrationResponse(
-        message="If an account can be created, registration will proceed."
-    )
+    return RegistrationResponse(message="If an account can be created, registration will proceed.")
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -69,9 +67,7 @@ async def login(
             password=payload.password,
         )
         if authenticated_user is not None:
-            refresh_session = await auth_service.create_refresh_session(
-                authenticated_user.user_id
-            )
+            refresh_session = await auth_service.create_refresh_session(authenticated_user.user_id)
             access_token = create_access_token(
                 authenticated_user.user_id,
                 authenticated_user.session_version,
@@ -117,9 +113,7 @@ async def refresh(
             title="Invalid refresh token",
             detail="The refresh token is invalid or expired.",
             headers={
-                "Set-Cookie": _delete_refresh_cookie(
-                    Response(), secure=settings.app_env == "prod"
-                )
+                "Set-Cookie": _delete_refresh_cookie(Response(), secure=settings.app_env == "prod")
             },
         )
 
@@ -140,9 +134,7 @@ async def refresh(
             title="Invalid refresh token",
             detail="The refresh token is invalid or expired.",
             headers={
-                "Set-Cookie": _delete_refresh_cookie(
-                    Response(), secure=settings.app_env == "prod"
-                )
+                "Set-Cookie": _delete_refresh_cookie(Response(), secure=settings.app_env == "prod")
             },
         )
 
@@ -173,9 +165,7 @@ async def request_password_reset(
 ) -> PasswordResetRequestResponse:
     try:
         async with session.begin():
-            token = await AuthService(session).request_password_reset(
-                email=str(payload.email)
-            )
+            token = await AuthService(session).request_password_reset(email=str(payload.email))
             if token is not None:
                 await email_sender.send_password_reset(str(payload.email), token)
     except EmailDeliveryError:

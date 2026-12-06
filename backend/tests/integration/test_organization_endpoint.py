@@ -137,9 +137,7 @@ async def test_org_me_denies_missing_or_inactive_membership(
             )
 
     token = create_access_token(user_id, 0)
-    response = await client.get(
-        "/api/v1/orgs/me", headers={"Authorization": f"Bearer {token}"}
-    )
+    response = await client.get("/api/v1/orgs/me", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == 403
     assert response.json()["type"] == "urn:clearproof:problem:forbidden"
@@ -307,9 +305,7 @@ async def test_organization_name_conflict_returns_409_without_audit_event(
             {"organization_id": organization_id},
         )
         audit_count = await connection.scalar(
-            text(
-                "SELECT count(*) FROM audit_events WHERE organization_id = :organization_id"
-            ),
+            text("SELECT count(*) FROM audit_events WHERE organization_id = :organization_id"),
             {"organization_id": organization_id},
         )
     assert current_name == "Current Name"
@@ -855,9 +851,7 @@ async def test_concurrent_admin_demotions_keep_one_active_admin(
     first_updated = asyncio.Event()
     release_first = asyncio.Event()
     second_started = asyncio.Event()
-    principal = Principal(
-        user_id=admin_a, is_platform_staff=False, organization_id=org_id
-    )
+    principal = Principal(user_id=admin_a, is_platform_staff=False, organization_id=org_id)
 
     async def demote(user_id, first):
         try:
@@ -886,9 +880,7 @@ async def test_concurrent_admin_demotions_keep_one_active_admin(
     done, _ = await asyncio.wait({second_task}, timeout=0.2)
     assert not done
     release_first.set()
-    assert await asyncio.wait_for(
-        asyncio.gather(first_task, second_task), timeout=10
-    ) == [
+    assert await asyncio.wait_for(asyncio.gather(first_task, second_task), timeout=10) == [
         "updated",
         "blocked",
     ]
@@ -946,7 +938,5 @@ async def test_failed_invitation_delivery_rolls_back(
     assert response.status_code == 503
     async with migration_engine.connect() as connection:
         assert await connection.scalar(text("SELECT count(*) FROM invitations")) == 0
-        assert (
-            await connection.scalar(text("SELECT count(*) FROM idempotency_keys")) == 0
-        )
+        assert await connection.scalar(text("SELECT count(*) FROM idempotency_keys")) == 0
         assert await connection.scalar(text("SELECT count(*) FROM audit_events")) == 0

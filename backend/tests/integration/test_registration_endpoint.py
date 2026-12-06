@@ -29,9 +29,7 @@ async def registration_client(
     redis_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[tuple[ASGIApp, AsyncClient]]:
-    monkeypatch.setenv(
-        "JWT_SIGNING_KEY", "integration-test-signing-key-with-at-least-32-bytes"
-    )
+    monkeypatch.setenv("JWT_SIGNING_KEY", "integration-test-signing-key-with-at-least-32-bytes")
     get_settings.cache_clear()
     settings = get_settings()
     assert settings.auth_registration_limit == 5
@@ -85,13 +83,9 @@ async def test_registration_returns_same_generic_response_for_new_and_existing_e
             {"email": email},
         )
         event_count = await connection.scalar(
-            text(
-                "SELECT count(*) FROM security_events WHERE action = 'auth.registration'"
-            )
+            text("SELECT count(*) FROM security_events WHERE action = 'auth.registration'")
         )
-        membership_count = await connection.scalar(
-            text("SELECT count(*) FROM memberships")
-        )
+        membership_count = await connection.scalar(text("SELECT count(*) FROM memberships"))
 
     assert user_count == 1
     assert event_count == 2
@@ -329,9 +323,7 @@ async def test_refresh_reuse_revokes_family_and_bumps_session_version(
             {"email": email},
         )
         reuse_events = await connection.scalar(
-            text(
-                "SELECT count(*) FROM security_events WHERE action = 'auth.refresh_reuse'"
-            )
+            text("SELECT count(*) FROM security_events WHERE action = 'auth.refresh_reuse'")
         )
 
     assert len(refresh_rows) == 2
@@ -385,9 +377,7 @@ async def test_password_reset_confirm_rejects_invalid_or_replayed_token(
 
     assert invalid.status_code == 400
     assert invalid.headers["content-type"] == "application/problem+json"
-    assert invalid.json()["type"] == (
-        "urn:clearproof:problem:invalid-password-reset-token"
-    )
+    assert invalid.json()["type"] == ("urn:clearproof:problem:invalid-password-reset-token")
 
 
 async def test_password_reset_delivers_usable_token(
@@ -403,9 +393,7 @@ async def test_password_reset_delivers_usable_token(
     app.dependency_overrides[get_email_sender] = lambda: FakeSender()
     email = f"{uuid4().hex}@example.com"
     await client.post("/api/v1/auth/register", json=registration_payload(email))
-    requested = await client.post(
-        "/api/v1/auth/password-reset/request", json={"email": email}
-    )
+    requested = await client.post("/api/v1/auth/password-reset/request", json={"email": email})
     assert requested.status_code == 200
     assert len(messages) == 1
     assert messages[0][0] == email
@@ -429,9 +417,7 @@ async def test_password_reset_delivery_failure_rolls_back_without_enumeration(
     app.dependency_overrides[get_email_sender] = lambda: FailedSender()
     email = f"{uuid4().hex}@example.com"
     await client.post("/api/v1/auth/register", json=registration_payload(email))
-    known = await client.post(
-        "/api/v1/auth/password-reset/request", json={"email": email}
-    )
+    known = await client.post("/api/v1/auth/password-reset/request", json={"email": email})
     unknown = await client.post(
         "/api/v1/auth/password-reset/request",
         json={"email": f"{uuid4().hex}@example.com"},
@@ -439,9 +425,7 @@ async def test_password_reset_delivery_failure_rolls_back_without_enumeration(
     assert known.status_code == unknown.status_code == 200
     assert known.json() == unknown.json()
     async with migration_engine.connect() as connection:
-        count = await connection.scalar(
-            text("SELECT count(*) FROM password_reset_tokens")
-        )
+        count = await connection.scalar(text("SELECT count(*) FROM password_reset_tokens"))
     assert count == 0
 
 
