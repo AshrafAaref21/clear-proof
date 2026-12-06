@@ -14,6 +14,13 @@ class Action(StrEnum):
     ARCHIVE = "archive"
     AUDIT_READ = "audit.read"
     PLATFORM_ORG_CREATE = "platform.org.create"
+    VENDORS_VIEW = "vendors.view"
+    VENDORS_MANAGE = "vendors.manage"
+    VENDORS_ARCHIVE = "vendors.archive"
+    REQUIREMENTS_VIEW = "requirements.view"
+    REQUIREMENTS_MANAGE = "requirements.manage"
+    ASSIGNMENTS_MANAGE = "assignments.manage"
+    ASSIGNMENTS_REVISION_APPLY = "assignments.revision.apply"
 
 
 @dataclass(frozen=True)
@@ -36,12 +43,34 @@ _ROLE_ACTIONS: dict[MembershipRole, frozenset[Action]] = {
             Action.INVITATIONS_MANAGE,
             Action.ARCHIVE,
             Action.AUDIT_READ,
+            Action.VENDORS_VIEW,
+            Action.VENDORS_MANAGE,
+            Action.REQUIREMENTS_VIEW,
+            Action.REQUIREMENTS_MANAGE,
+            Action.ASSIGNMENTS_MANAGE,
+            Action.ASSIGNMENTS_REVISION_APPLY,
         }
     ),
     MembershipRole.COMPLIANCE_OFFICER: frozenset(
-        {Action.ORG_READ, Action.MEMBERS_VIEW, Action.AUDIT_READ}
+        {
+            Action.ORG_READ,
+            Action.MEMBERS_VIEW,
+            Action.AUDIT_READ,
+            Action.VENDORS_VIEW,
+            Action.VENDORS_MANAGE,
+            Action.REQUIREMENTS_VIEW,
+            Action.ASSIGNMENTS_MANAGE,
+        }
     ),
-    MembershipRole.READ_ONLY: frozenset({Action.ORG_READ, Action.MEMBERS_VIEW, Action.AUDIT_READ}),
+    MembershipRole.READ_ONLY: frozenset(
+        {
+            Action.ORG_READ,
+            Action.MEMBERS_VIEW,
+            Action.AUDIT_READ,
+            Action.VENDORS_VIEW,
+            Action.REQUIREMENTS_VIEW,
+        }
+    ),
 }
 
 
@@ -52,7 +81,7 @@ def can(principal: Principal, action: Action) -> bool:
     if not principal.membership_active or principal.membership_role is None:
         return False
 
-    if action is Action.ARCHIVE:
+    if action in {Action.ARCHIVE, Action.VENDORS_ARCHIVE}:
         return principal.membership_role is MembershipRole.ADMIN or (
             principal.membership_role is MembershipRole.COMPLIANCE_OFFICER and principal.can_archive
         )

@@ -28,10 +28,10 @@ from app.schemas.organizations import (
     OrganizationResponse,
     OrganizationUpdateRequest,
 )
+from app.services.idempotency import IdempotencyKeyConflict
 from app.services.organizations import (
     FirstAdminAlreadyAssigned,
     FirstAdminNotFound,
-    IdempotencyKeyConflict,
     InvitationAlreadyAccepted,
     InvitationCancelled,
     InvitationEmailMismatch,

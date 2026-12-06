@@ -14,6 +14,8 @@ from app.api.v1.organizations import (
 from app.api.v1.organizations import (
     router as organizations_router,
 )
+from app.api.v1.requirements import router as requirements_router
+from app.api.v1.vendors import router as vendors_router
 from app.core.config import get_settings
 from app.core.errors import install_problem_handlers
 from app.core.logging import configure_logging
@@ -42,6 +44,8 @@ def create_app() -> FastAPI:
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(audit_router, prefix="/api/v1")
+    app.include_router(requirements_router, prefix="/api/v1")
+    app.include_router(vendors_router, prefix="/api/v1")
     app.include_router(organizations_router, prefix="/api/v1")
     app.include_router(invitations_router, prefix="/api/v1")
     return app

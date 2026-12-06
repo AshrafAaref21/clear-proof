@@ -95,8 +95,9 @@ class IdempotencyKey(Base):
     __table_args__ = (
         UniqueConstraint(
             "organization_id",
+            "action",
             "key",
-            name="uq_idempotency_keys_org_key",
+            name="uq_idempotency_keys_org_action_key",
         ),
     )
 

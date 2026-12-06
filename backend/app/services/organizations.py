@@ -1,5 +1,4 @@
 import hashlib
-import json
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -21,6 +20,7 @@ from app.models.organizations import (
     Organization,
 )
 from app.repositories.organizations import OrganizationRepository
+from app.services.idempotency import IdempotencyService
 from app.services.security_events import record_security_event
 
 
@@ -54,6 +54,7 @@ class OrganizationService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
         self._repository = OrganizationRepository(session)
+        self._idempotency = IdempotencyService(session)
 
     async def create_organization(
         self,
@@ -401,27 +402,12 @@ class OrganizationService:
     ) -> IdempotencyKey | None:
         if principal.organization_id is None:
             return None
-        request_hash = hashlib.sha256(
-            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
-        row = await self._session.scalar(
-            select(IdempotencyKey)
-            .where(
-                IdempotencyKey.organization_id == principal.organization_id,
-                IdempotencyKey.key == idempotency_key,
-                IdempotencyKey.action == action,
-            )
-            .with_for_update()
+        return await self._idempotency.get_replay(
+            organization_id=principal.organization_id,
+            action=action,
+            idempotency_key=idempotency_key,
+            payload=payload,
         )
-        if row is None:
-            return None
-        if row.expires_at <= datetime.now(UTC):
-            await self._session.delete(row)
-            await self._session.flush()
-            return None
-        if row.request_hash != request_hash:
-            raise IdempotencyKeyConflict
-        return row
 
     async def store_idempotency_response(
         self,
@@ -435,19 +421,13 @@ class OrganizationService:
     ) -> None:
         if principal.organization_id is None:
             raise InvitationOrganizationMissing
-        request_hash = hashlib.sha256(
-            json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
-        self._session.add(
-            IdempotencyKey(
-                organization_id=principal.organization_id,
-                key=idempotency_key,
-                action=action,
-                request_hash=request_hash,
-                status_code=status_code,
-                response_body=response_body,
-                expires_at=datetime.now(UTC) + timedelta(hours=24),
-            )
+        self._idempotency.store_response(
+            organization_id=principal.organization_id,
+            action=action,
+            idempotency_key=idempotency_key,
+            payload=payload,
+            status_code=status_code,
+            response_body=response_body,
         )
 
     async def update_membership(
@@ -628,10 +608,6 @@ class InvitationOrganizationMissing(ValueError):
 
 
 class LastActiveAdminConflict(ValueError):
-    pass
-
-
-class IdempotencyKeyConflict(ValueError):
     pass
 
 

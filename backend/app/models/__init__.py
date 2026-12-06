@@ -6,6 +6,14 @@ from app.models.organizations import (
     Membership,
     Organization,
 )
+from app.models.requirements import (
+    Requirement,
+    RequirementDocumentType,
+    RequirementRevision,
+)
+from app.models.vendor_contacts import VendorContact
+from app.models.vendor_requirement_assignments import VendorRequirementAssignment
+from app.models.vendors import Vendor
 
 __all__ = [
     "AuditEvent",
@@ -15,6 +23,12 @@ __all__ = [
     "Organization",
     "PasswordResetToken",
     "RefreshToken",
+    "Requirement",
+    "RequirementDocumentType",
+    "RequirementRevision",
     "SecurityEvent",
     "User",
+    "VendorContact",
+    "VendorRequirementAssignment",
+    "Vendor",
 ]
