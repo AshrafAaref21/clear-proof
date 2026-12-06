@@ -5,8 +5,9 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Session
 from starlette.types import ASGIApp
 
 from app.api.dependencies import AuthenticatedContext, require_action
@@ -191,3 +192,29 @@ async def test_principal_requires_a_valid_bearer_token(
 
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == "Bearer"
+
+
+async def test_transaction_commit_failure_prevents_success_response(
+    principal_client: tuple[ASGIApp, AsyncClient],
+    migration_engine: AsyncEngine,
+) -> None:
+    app, _client = principal_client
+    user_id, _organization_id = await seed_member(migration_engine)
+
+    def fail_before_commit(_session: Session) -> None:
+        raise RuntimeError("simulated transaction commit failure")
+
+    event.listen(Session, "before_commit", fail_before_commit, once=True)
+    try:
+        transport = ASGITransport(app=app, raise_app_exceptions=False)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.get(
+                "/test/tenant",
+                headers={"Authorization": f"Bearer {create_access_token(user_id, 0)}"},
+            )
+    finally:
+        if event.contains(Session, "before_commit", fail_before_commit):
+            event.remove(Session, "before_commit", fail_before_commit)
+
+    assert response.status_code == 500
+    assert response.json()["type"] == "urn:clearproof:problem:internal-error"

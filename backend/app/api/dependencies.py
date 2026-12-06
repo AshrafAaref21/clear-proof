@@ -91,7 +91,10 @@ def require_action(
     action: Action,
 ) -> Callable[..., Awaitable[AuthenticatedContext]]:
     async def dependency(
-        context: Annotated[AuthenticatedContext, Depends(get_authenticated_context)],
+        context: Annotated[
+            AuthenticatedContext,
+            Depends(get_authenticated_context, scope="function"),
+        ],
     ) -> AuthenticatedContext:
         if not can(context.principal, action):
             raise ApiProblem(

@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -116,4 +117,61 @@ async def test_idempotency_replay_is_scoped_by_organization_and_action(
             payload={"name": "Acme"},
             status_code=201,
             response_body={"id": "vendor-b"},
+        )
+
+
+async def test_concurrent_first_use_of_idempotency_key_replays_first_response(
+    async_session_factory: async_sessionmaker[AsyncSession],
+    migration_engine: AsyncEngine,
+) -> None:
+    organization_id = uuid4()
+    async with migration_engine.begin() as connection:
+        await connection.execute(
+            text("INSERT INTO organizations (id, name, domain) VALUES (:id, :name, :domain)"),
+            {
+                "id": organization_id,
+                "name": "Concurrent idempotency org",
+                "domain": "concurrent-idempotency.example.test",
+            },
+        )
+
+    async def perform_first_use() -> dict[str, object]:
+        async with tenant_session(async_session_factory, organization_id) as session:
+            service = IdempotencyService(session)
+            replay = await service.get_replay(
+                organization_id=organization_id,
+                action="vendors.create",
+                idempotency_key="concurrent-first-use",
+                payload={"name": "Concurrent vendor"},
+            )
+            if replay is not None:
+                return replay.response_body
+
+            await asyncio.sleep(0.05)
+            response_body = {"id": str(uuid4())}
+            service.store_response(
+                organization_id=organization_id,
+                action="vendors.create",
+                idempotency_key="concurrent-first-use",
+                payload={"name": "Concurrent vendor"},
+                status_code=201,
+                response_body=response_body,
+            )
+            return response_body
+
+    responses = await asyncio.gather(perform_first_use(), perform_first_use())
+
+    assert responses[0] == responses[1]
+    async with migration_engine.connect() as connection:
+        assert (
+            await connection.scalar(
+                text("""
+                SELECT count(*) FROM idempotency_keys
+                WHERE organization_id = :organization_id
+                  AND action = 'vendors.create'
+                  AND key = 'concurrent-first-use'
+                """),
+                {"organization_id": organization_id},
+            )
+            == 1
         )

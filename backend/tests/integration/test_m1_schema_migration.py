@@ -428,6 +428,103 @@ async def test_security_events_are_insert_only_for_app_role(
                 await connection.execute(text(statement), {"id": security_event_id})
 
 
+def test_m2_migration_upgrades_seeded_m1_database(
+    alembic_config,
+    migrated_database_url: str,
+    postgres_database_url: str,
+) -> None:
+    assert migrated_database_url
+    command.downgrade(alembic_config, "e5f6a7b8c9d0")
+    user_id, organization_id = uuid4(), uuid4()
+
+    async def seed_m1_data() -> None:
+        engine = create_async_engine(postgres_database_url)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("""
+                        INSERT INTO users (
+                            id, email, password_hash, first_name, last_name,
+                            first_name_normalized, last_name_normalized
+                        ) VALUES (
+                            :user_id, 'seeded-m1@example.test', 'test-hash',
+                            'Seeded', 'M1', 'seeded', 'm1'
+                        )
+                        """),
+                    {"user_id": user_id},
+                )
+                await connection.execute(
+                    text("""
+                        INSERT INTO organizations (id, name, domain)
+                        VALUES (
+                            :organization_id,
+                            'Seeded M1 organization',
+                            'seeded-m1.example.test'
+                        )
+                        """),
+                    {"organization_id": organization_id},
+                )
+                await connection.execute(
+                    text("""
+                        INSERT INTO memberships (organization_id, user_id, role)
+                        VALUES (:organization_id, :user_id, 'admin')
+                        """),
+                    {"organization_id": organization_id, "user_id": user_id},
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(seed_m1_data())
+    command.upgrade(alembic_config, "head")
+
+    async def verify_upgrade() -> None:
+        engine = create_async_engine(postgres_database_url)
+        try:
+            async with engine.connect() as connection:
+                assert (
+                    await connection.scalar(
+                        text("SELECT count(*) FROM users WHERE id = :user_id"),
+                        {"user_id": user_id},
+                    )
+                    == 1
+                )
+                assert (
+                    await connection.scalar(
+                        text("""
+                        SELECT count(*) FROM memberships
+                        WHERE organization_id = :organization_id AND user_id = :user_id
+                        """),
+                        {"organization_id": organization_id, "user_id": user_id},
+                    )
+                    == 1
+                )
+                assert await connection.scalar(
+                    text("SELECT to_regclass('public.vendors') IS NOT NULL")
+                )
+                assert await connection.scalar(
+                    text("SELECT to_regclass('public.vendor_requirement_assignments') IS NOT NULL")
+                )
+                for table_name in (
+                    "vendors",
+                    "vendor_contacts",
+                    "requirements",
+                    "requirement_revisions",
+                    "vendor_requirement_assignments",
+                ):
+                    rls_state = await connection.execute(
+                        text("""
+                            SELECT relrowsecurity, relforcerowsecurity
+                            FROM pg_class WHERE oid = to_regclass(:table_name)
+                            """),
+                        {"table_name": f"public.{table_name}"},
+                    )
+                    assert rls_state.one() == (True, True)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(verify_upgrade())
+
+
 def test_security_migration_downgrade_removes_roles_and_rls(
     alembic_config,
     migrated_database_url: str,

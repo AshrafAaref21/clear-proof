@@ -3,7 +3,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.organizations import IdempotencyKey
@@ -27,6 +27,14 @@ class IdempotencyService:
         idempotency_key: str,
         payload: dict[str, object],
     ) -> IdempotencyKey | None:
+        lock_material = "\x1f".join((str(organization_id), action, idempotency_key)).encode()
+        lock_id = int.from_bytes(
+            hashlib.sha256(lock_material).digest()[:8],
+            byteorder="big",
+            signed=True,
+        )
+        await self._session.scalar(select(func.pg_advisory_xact_lock(lock_id)))
+
         request_hash = self._request_hash(payload)
         row = await self._session.scalar(
             select(IdempotencyKey)
