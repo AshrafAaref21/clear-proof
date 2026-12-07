@@ -16,7 +16,9 @@ RUN uv sync --frozen --no-dev
 
 FROM python:3.13-slim AS runtime
 
-RUN groupadd --system app && useradd --system --gid app --home /app app
+RUN groupadd --system app && useradd --system --gid app --home /app app \
+    && mkdir -p /var/lib/clearproof/documents \
+    && chown app:app /var/lib/clearproof/documents
 
 WORKDIR /app
 COPY --from=builder --chown=app:app /app /app

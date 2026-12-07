@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -104,6 +105,26 @@ def require_action(
                 detail="You are not allowed to perform this action.",
             )
         return context
+
+    setattr(dependency, "clearproof_action", action)  # noqa: B010
+    return dependency
+
+
+async def get_document_principal(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+) -> Principal:
+    async with asynccontextmanager(get_authenticated_context)(request, credentials) as context:
+        return context.principal
+
+
+def document_action(action: Action) -> Callable[..., Awaitable[Principal]]:
+    async def dependency(
+        principal: Annotated[Principal, Depends(get_document_principal)],
+    ) -> Principal:
+        if not principal.membership_active or principal.organization_id is None:
+            raise ApiProblem(status=403, type="urn:clearproof:problem:forbidden", title="Forbidden")
+        return principal
 
     setattr(dependency, "clearproof_action", action)  # noqa: B010
     return dependency

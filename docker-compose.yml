@@ -88,9 +88,14 @@ services:
       AUTH_REGISTRATION_WINDOW_SECONDS: ${AUTH_REGISTRATION_WINDOW_SECONDS:-900}
       AUTH_LOGIN_LIMIT: ${AUTH_LOGIN_LIMIT:-10}
       AUTH_LOGIN_WINDOW_SECONDS: ${AUTH_LOGIN_WINDOW_SECONDS:-900}
+      DOCUMENT_UPLOAD_LIMIT: ${DOCUMENT_UPLOAD_LIMIT:-20}
+      DOCUMENT_UPLOAD_WINDOW_SECONDS: ${DOCUMENT_UPLOAD_WINDOW_SECONDS:-60}
       REDIS_URL: redis://redis:6379/0
       RABBITMQ_URL: amqp://clearproof:clearproof@rabbitmq:5672//
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      STORAGE_LOCAL_ROOT: /var/lib/clearproof/documents
+    volumes:
+      - documents:/var/lib/clearproof/documents
     ports:
       - "8000:8000"
     depends_on:
@@ -107,3 +112,4 @@ services:
 
 volumes:
   pgdata:
+  documents:

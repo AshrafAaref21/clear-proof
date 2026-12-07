@@ -9,10 +9,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.organizations import IdempotencyKey
 
 IDEMPOTENCY_RETENTION = timedelta(hours=24)
+IDEMPOTENCY_KEY_MAX_LENGTH = 255
 
 
 class IdempotencyKeyConflict(ValueError):
     pass
+
+
+class IdempotencyKeyTooLong(ValueError):
+    pass
+
+
+def validate_idempotency_key_length(key: str) -> None:
+    if len(key) > IDEMPOTENCY_KEY_MAX_LENGTH:
+        raise IdempotencyKeyTooLong("Idempotency key is too long")
 
 
 class IdempotencyService:

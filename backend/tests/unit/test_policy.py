@@ -26,6 +26,9 @@ from app.models.organizations import MembershipRole
                 Action.REQUIREMENTS_MANAGE,
                 Action.ASSIGNMENTS_MANAGE,
                 Action.ASSIGNMENTS_REVISION_APPLY,
+                Action.DOCUMENTS_VIEW,
+                Action.DOCUMENTS_ARCHIVE,
+                Action.DOCUMENTS_UPLOAD,
             },
         ),
         (
@@ -38,6 +41,8 @@ from app.models.organizations import MembershipRole
                 Action.VENDORS_MANAGE,
                 Action.REQUIREMENTS_VIEW,
                 Action.ASSIGNMENTS_MANAGE,
+                Action.DOCUMENTS_VIEW,
+                Action.DOCUMENTS_UPLOAD,
             },
         ),
         (
@@ -48,6 +53,7 @@ from app.models.organizations import MembershipRole
                 Action.AUDIT_READ,
                 Action.VENDORS_VIEW,
                 Action.REQUIREMENTS_VIEW,
+                Action.DOCUMENTS_VIEW,
             },
         ),
     ],
@@ -64,7 +70,7 @@ def test_policy_matches_role_action_matrix(
 
     for action in Action:
         if action is Action.PLATFORM_ORG_CREATE or (
-            action in {Action.ARCHIVE, Action.VENDORS_ARCHIVE}
+            action in {Action.ARCHIVE, Action.VENDORS_ARCHIVE, Action.DOCUMENTS_ARCHIVE}
             and role is MembershipRole.COMPLIANCE_OFFICER
         ):
             assert not can(principal, action)
@@ -83,6 +89,7 @@ def test_compliance_officer_can_archive_only_when_granted() -> None:
 
     assert can(principal, Action.ARCHIVE)
     assert can(principal, Action.VENDORS_ARCHIVE)
+    assert can(principal, Action.DOCUMENTS_ARCHIVE)
     assert not can(principal, Action.MEMBERS_MANAGE)
 
 
@@ -104,6 +111,8 @@ def test_inactive_or_missing_membership_denies_tenant_actions() -> None:
         assert not can(principal, Action.VENDORS_VIEW)
         assert not can(principal, Action.REQUIREMENTS_VIEW)
         assert not can(principal, Action.ASSIGNMENTS_MANAGE)
+        assert not can(principal, Action.DOCUMENTS_VIEW)
+        assert not can(principal, Action.DOCUMENTS_ARCHIVE)
 
 
 def test_platform_staff_action_is_independent_of_tenant_membership() -> None:

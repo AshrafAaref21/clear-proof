@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr
@@ -27,6 +28,8 @@ class Settings(BaseSettings):
     auth_registration_window_seconds: int = Field(default=900, gt=0)
     auth_login_limit: int = Field(default=10, gt=0)
     auth_login_window_seconds: int = Field(default=900, gt=0)
+    document_upload_limit: int = Field(default=20, gt=0)
+    document_upload_window_seconds: int = Field(default=60, gt=0)
     smtp_host: str = "localhost"
     smtp_port: int = Field(default=1025, ge=1, le=65535)
     email_from: str = "no-reply@clearproof.local"
@@ -34,6 +37,10 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     rabbitmq_url: str = "amqp://clearproof:clearproof@localhost:5672//"
     otel_exporter_otlp_endpoint: str = "http://localhost:4318"
+    storage_backend: Literal["local", "s3"] = "local"
+    storage_local_root: Path = Path("./var/documents")
+    storage_s3_bucket: str | None = None
+    storage_s3_endpoint: str | None = None
 
 
 @lru_cache

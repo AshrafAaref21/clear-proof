@@ -25,6 +25,9 @@ def test_m1_tables_are_registered_with_alembic_metadata() -> None:
         "refresh_tokens",
         "password_reset_tokens",
         "audit_events",
+        "documents",
+        "document_outbox",
+        "document_versions",
         "security_events",
         "idempotency_keys",
         "vendors",
@@ -37,6 +40,9 @@ def test_m1_tables_are_registered_with_alembic_metadata() -> None:
 
 def test_tenant_and_global_tables_have_expected_scope_columns() -> None:
     tenant_tables = {
+        "documents",
+        "document_outbox",
+        "document_versions",
         "memberships",
         "invitations",
         "audit_events",

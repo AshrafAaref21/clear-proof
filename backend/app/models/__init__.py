@@ -1,4 +1,6 @@
 from app.models.audit import AuditEvent, SecurityEvent
+from app.models.document_outbox import DocumentOutbox
+from app.models.documents import Document, DocumentVersion
 from app.models.identity import PasswordResetToken, RefreshToken, User
 from app.models.organizations import (
     IdempotencyKey,
@@ -17,6 +19,9 @@ from app.models.vendors import Vendor
 
 __all__ = [
     "AuditEvent",
+    "DocumentOutbox",
+    "Document",
+    "DocumentVersion",
     "IdempotencyKey",
     "Invitation",
     "Membership",

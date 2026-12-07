@@ -18,6 +18,7 @@ class ApiProblem(Exception):
         title: str,
         detail: str | None = None,
         headers: Mapping[str, str] | None = None,
+        extensions: Mapping[str, object] | None = None,
     ) -> None:
         super().__init__(detail or title)
         self.status = status
@@ -25,6 +26,7 @@ class ApiProblem(Exception):
         self.title = title
         self.detail = detail
         self.headers = headers
+        self.extensions = extensions
 
 
 def problem_response(
@@ -35,8 +37,9 @@ def problem_response(
     title: str,
     detail: str | None = None,
     headers: Mapping[str, str] | None = None,
+    extensions: Mapping[str, object] | None = None,
 ) -> JSONResponse:
-    body: dict[str, str | int] = {
+    body: dict[str, object] = {
         "type": type,
         "title": title,
         "status": status,
@@ -44,6 +47,10 @@ def problem_response(
     }
     if detail is not None:
         body["detail"] = detail
+    if extensions is not None:
+        if {"type", "title", "status", "detail", "instance"} & extensions.keys():
+            raise ValueError("Problem extensions cannot override standard fields")
+        body.update(extensions)
     return JSONResponse(
         status_code=status,
         content=body,
@@ -62,6 +69,7 @@ def install_problem_handlers(app: FastAPI) -> None:
             title=error.title,
             detail=error.detail,
             headers=error.headers,
+            extensions=error.extensions,
         )
 
     @app.exception_handler(StarletteHTTPException)

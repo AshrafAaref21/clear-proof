@@ -21,6 +21,9 @@ class Action(StrEnum):
     REQUIREMENTS_MANAGE = "requirements.manage"
     ASSIGNMENTS_MANAGE = "assignments.manage"
     ASSIGNMENTS_REVISION_APPLY = "assignments.revision.apply"
+    DOCUMENTS_VIEW = "documents.view"
+    DOCUMENTS_ARCHIVE = "documents.archive"
+    DOCUMENTS_UPLOAD = "documents.upload"
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,9 @@ _ROLE_ACTIONS: dict[MembershipRole, frozenset[Action]] = {
             Action.REQUIREMENTS_MANAGE,
             Action.ASSIGNMENTS_MANAGE,
             Action.ASSIGNMENTS_REVISION_APPLY,
+            Action.DOCUMENTS_VIEW,
+            Action.DOCUMENTS_ARCHIVE,
+            Action.DOCUMENTS_UPLOAD,
         }
     ),
     MembershipRole.COMPLIANCE_OFFICER: frozenset(
@@ -60,6 +66,8 @@ _ROLE_ACTIONS: dict[MembershipRole, frozenset[Action]] = {
             Action.VENDORS_MANAGE,
             Action.REQUIREMENTS_VIEW,
             Action.ASSIGNMENTS_MANAGE,
+            Action.DOCUMENTS_VIEW,
+            Action.DOCUMENTS_UPLOAD,
         }
     ),
     MembershipRole.READ_ONLY: frozenset(
@@ -69,6 +77,7 @@ _ROLE_ACTIONS: dict[MembershipRole, frozenset[Action]] = {
             Action.AUDIT_READ,
             Action.VENDORS_VIEW,
             Action.REQUIREMENTS_VIEW,
+            Action.DOCUMENTS_VIEW,
         }
     ),
 }
@@ -81,7 +90,7 @@ def can(principal: Principal, action: Action) -> bool:
     if not principal.membership_active or principal.membership_role is None:
         return False
 
-    if action in {Action.ARCHIVE, Action.VENDORS_ARCHIVE}:
+    if action in {Action.ARCHIVE, Action.VENDORS_ARCHIVE, Action.DOCUMENTS_ARCHIVE}:
         return principal.membership_role is MembershipRole.ADMIN or (
             principal.membership_role is MembershipRole.COMPLIANCE_OFFICER and principal.can_archive
         )

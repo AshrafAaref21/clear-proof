@@ -349,8 +349,8 @@ Likely bottlenecks as the product grows:
 | M0 | Repo scaffold, uv project, Docker Compose (Postgres, RabbitMQ, Redis, OTel collector), CI skeleton, config, logging, health checks | `docker compose up` healthy; CI green |
 | M1 | Auth, orgs, membership, roles, permission matrix, audit log (append-only) | Isolation suite and permission tests pass |
 | M2 | Vendors, requirements, vendor assignments, derived status | CRUD tested; status function unit-tested |
-| M3 | Upload, validation, storage, versioning, dedupe, download | 25 MB and 50-page limits enforced; versions traceable |
-| M4 | Workflow runtime: Celery, LangGraph, checkpoints, retries, `processing_failed` and manual retry | Recovery tests pass (Acceptance Test 5) |
+| M3 | Upload, validation, storage, versioning, dedupe, download | 25 MiB limit enforced for PDF and DOCX; 50-page limit enforced for PDFs; versions traceable. DOCX page counting is deferred to M4 because page layout requires rendering. |
+| M4 | Workflow runtime: Celery, LangGraph, checkpoints, retries, `processing_failed` and manual retry | Recovery tests pass (Acceptance Test 5); DOCX page-count enforcement and scanned-PDF detection run during parsing/rendering. |
 | M5 | Classification and extraction with evidence and human correction | Acceptance Test 2 passes on fixtures |
 | M6 | Requirement assessment, findings, human review, decisions | Acceptance Tests 3, 4, 7 pass |
 | M7 | RAG Q&A with citations and tenant-filtered retrieval | Acceptance Test 6 passes |
